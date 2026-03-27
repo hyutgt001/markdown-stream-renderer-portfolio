@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Markdown Stream Renderer Demo</title>
+    <style>
+      :root {
+        --bg: #f3efe6;
+        --panel: rgba(255, 252, 245, 0.9);
+        --panel-border: rgba(73, 56, 41, 0.14);
+        --text: #2d241b;
+        --muted: #6f6256;
+        --accent: #b3562b;
+        --accent-soft: rgba(179, 86, 43, 0.12);
+        --shadow: 0 24px 60px rgba(73, 56, 41, 0.12);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: 'Georgia', 'Noto Serif SC', serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(179, 86, 43, 0.18), transparent 28%),
+          radial-gradient(circle at bottom right, rgba(70, 104, 92, 0.16), transparent 24%),
+          linear-gradient(135deg, #efe7da 0%, #f9f5ee 50%, #eee5d6 100%);
+        min-height: 100vh;
+      }
+
+      .shell {
+        width: min(1200px, calc(100vw - 32px));
+        margin: 24px auto;
+        display: grid;
+        grid-template-columns: minmax(320px, 420px) 1fr;
+        gap: 20px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: 24px;
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(12px);
+      }
+
+      .editor-panel {
+        padding: 20px;
+      }
+
+      .preview-panel {
+        padding: 20px 24px;
+        min-height: 720px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+      }
+
+      .subtitle {
+        margin: 0 0 18px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .toolbar {
+        display: grid;
+        grid-template-columns: 1fr auto auto;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      input,
+      button,
+      textarea {
+        font: inherit;
+      }
+
+      input,
+      textarea {
+        width: 100%;
+        border: 1px solid rgba(73, 56, 41, 0.16);
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.8);
+        color: var(--text);
+      }
+
+      input {
+        padding: 12px 14px;
+      }
+
+      textarea {
+        min-height: 620px;
+        padding: 16px;
+        resize: vertical;
+        line-height: 1.7;
+      }
+
+      button {
+        padding: 12px 16px;
+        border: none;
+        border-radius: 14px;
+        background: var(--accent);
+        color: #fff7f0;
+        cursor: pointer;
+        transition: transform 0.16s ease, opacity 0.16s ease;
+      }
+
+      button:hover {
+        transform: translateY(-1px);
+        opacity: 0.94;
+      }
+
+      .status,
+      .stats {
+        color: var(--muted);
+        font-size: 14px;
+      }
+
+      .status {
+        min-height: 22px;
+        margin-bottom: 12px;
+      }
+
+      .stats {
+        margin-top: 14px;
+      }
+
+      #previewRoot {
+        min-height: 620px;
+      }
+
+      .markdown-renderer {
+        line-height: 1.8;
+      }
+
+      .markdown-renderer h1,
+      .markdown-renderer h2,
+      .markdown-renderer h3 {
+        line-height: 1.3;
+      }
+
+      .markdown-renderer pre {
+        padding: 16px;
+        overflow: auto;
+        border-radius: 16px;
+        background: #1f1c1a;
+        color: #f5eee6;
+      }
+
+      .markdown-renderer code {
+        font-family: 'JetBrains Mono', 'Cascadia Code', monospace;
+      }
+
+      .markdown-renderer :not(pre) > code {
+        padding: 2px 6px;
+        border-radius: 8px;
+        background: var(--accent-soft);
+      }
+
+      .markdown-renderer blockquote {
+        margin: 18px 0;
+        padding-left: 16px;
+        border-left: 4px solid var(--accent);
+        color: var(--muted);
+      }
+
+      @media (max-width: 900px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+
+        textarea,
+        #previewRoot {
+          min-height: 420px;
+        }
+      }
+    </style>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+    />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="panel editor-panel">
+        <h1>Markdown Stream Renderer</h1>
+        <p class="subtitle">
+          这个 Demo 直接调用构建后的库产物，不再使用页面内联的 Markdown 主渲染逻辑。
+        </p>
+        <div class="toolbar">
+          <input id="filePath" value="./sample.md" />
+          <button id="loadBtn" type="button">加载文件</button>
+          <button id="openLocalBtn" type="button">打开本地</button>
+        </div>
+        <div id="status" class="status">准备就绪</div>
+        <textarea id="editor" placeholder="输入 Markdown 内容"></textarea>
+        <div id="stats" class="stats">等待渲染</div>
+        <input id="localFileInput" type="file" accept=".md,.markdown,text/plain" hidden />
+      </section>
+      <section class="panel preview-panel">
+        <div id="previewRoot"></div>
+      </section>
+    </main>
+
+    <script type="module">
+      const editor = document.getElementById('editor');
+      const previewRoot = document.getElementById('previewRoot');
+      const filePathInput = document.getElementById('filePath');
+      const loadBtn = document.getElementById('loadBtn');
+      const openLocalBtn = document.getElementById('openLocalBtn');
+      const localFileInput = document.getElementById('localFileInput');
+      const status = document.getElementById('status');
+      const stats = document.getElementById('stats');
+
+      if (
+        !editor ||
+        !previewRoot ||
+        !filePathInput ||
+        !loadBtn ||
+        !openLocalBtn ||
+        !localFileInput ||
+        !status ||
+        !stats
+      ) {
+        throw new Error('Demo DOM 初始化失败');
+      }
+
+      const [{ MarkdownRenderer }, hljsModule, mermaidModule, katexModule] = await Promise.all([
+        import('../dist/index.mjs'),
+        import('https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/+esm').catch(() => null),
+        import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').catch(() => null),
+        import('https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.mjs').catch(
+          () => null,
+        ),
+      ]);
+
+      const hljs = hljsModule?.default ?? null;
+      const mermaid = mermaidModule?.default ?? null;
+      const renderMathInElement = katexModule?.default ?? null;
+
+      if (mermaid) {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'default',
+          securityLevel: 'loose',
+        });
+      }
+
+      const applyEnhancements = async (root) => {
+        if (hljs) {
+          root.querySelectorAll('pre code').forEach((block) => hljs.highlightElement(block));
+        }
+
+        if (mermaid) {
+          const codeBlocks = root.querySelectorAll('pre > code.language-mermaid');
+          codeBlocks.forEach((code) => {
+            const pre = code.parentElement;
+            if (!pre || !pre.parentElement) {
+              return;
+            }
+            const container = document.createElement('div');
+            container.className = 'mermaid';
+            container.textContent = code.textContent || '';
+            pre.parentElement.replaceChild(container, pre);
+          });
+          await mermaid.run({ nodes: root.querySelectorAll('.mermaid') });
+        }
+
+        if (renderMathInElement) {
+          renderMathInElement(root, {
+            delimiters: [
+              { left: '$$', right: '$$', display: true },
+              { left: '$', right: '$', display: false },
+              { left: '\\(', right: '\\)', display: false },
+              { left: '\\[', right: '\\]', display: true },
+            ],
+            throwOnError: false,
+          });
+        }
+      };
+
+      const renderer = new MarkdownRenderer(previewRoot, {
+        afterRender: applyEnhancements,
+        onRender: (renderStats) => {
+          stats.textContent =
+            `tokens=${renderStats.tokens} | source=${renderStats.sourceLength} chars | ` +
+            `parse=${renderStats.parseTime.toFixed(2)}ms | render=${renderStats.renderTime.toFixed(2)}ms`;
+        },
+      });
+
+      const setStatus = (text) => {
+        status.textContent = text;
+      };
+
+      const renderEditor = async () => {
+        await renderer.render(editor.value);
+      };
+
+      const loadByPath = async (rawPath) => {
+        const target = (rawPath || '').trim() || './sample.md';
+        const response = await fetch(target);
+        if (!response.ok) {
+          throw new Error(`加载失败: ${response.status} ${response.statusText}`);
+        }
+        editor.value = await response.text();
+        await renderEditor();
+      };
+
+      loadBtn.addEventListener('click', async () => {
+        setStatus('正在加载文件...');
+        try {
+          await loadByPath(filePathInput.value);
+          setStatus(`文件加载成功: ${filePathInput.value || './sample.md'}`);
+        } catch (error) {
+          setStatus(error.message);
+        }
+      });
+
+      openLocalBtn.addEventListener('click', () => {
+        localFileInput.click();
+      });
+
+      localFileInput.addEventListener('change', async () => {
+        const file = localFileInput.files?.[0];
+        if (!file) {
+          return;
+        }
+        const text = await file.text();
+        editor.value = text;
+        await renderEditor();
+        setStatus(`已读取本地文件: ${file.name}`);
+      });
+
+      let pendingTimer = 0;
+      editor.addEventListener('input', () => {
+        window.clearTimeout(pendingTimer);
+        pendingTimer = window.setTimeout(() => {
+          renderEditor().catch((error) => {
+            setStatus(error.message);
+          });
+        }, 120);
+      });
+
+      try {
+        await loadByPath('./sample.md');
+        setStatus('默认样例已加载');
+      } catch (error) {
+        editor.value = '# Demo\n\n默认样例加载失败，请手动输入内容。';
+        await renderEditor();
+        setStatus(error.message);
+      }
+    </script>
+  </body>
+</html>
